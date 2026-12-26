@@ -696,6 +696,9 @@ void setup(void) {
   if (TASMOTA_VERSION & 0xff) {  // Development or patched version 6.3.0.10
     snprintf_P(TasmotaGlobal.version, sizeof(TasmotaGlobal.version), PSTR("%s.%d"), TasmotaGlobal.version, TASMOTA_VERSION & 0xff);
   }
+#ifdef TASMOTA_VERSION_SUFFIX
+  strlcat(TasmotaGlobal.version, TASMOTA_VERSION_SUFFIX, sizeof(TasmotaGlobal.version));  // 16.1.0-custom
+#endif
 
   // Thehackbox inserts "release" or "commit number" before compiling using sed -i -e 's/PSTR("(%s)")/PSTR("(85cff52-%s)")/g' tasmota.ino
   // Github inserts "release" or "commit number" before compiling using sed -i -e 's/TASMOTA_SHA_SHORT/TASMOTA_SHA_SHORT 85cff52-/g' tasmota_version.h
