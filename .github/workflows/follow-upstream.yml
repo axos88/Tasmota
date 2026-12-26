@@ -1,0 +1,177 @@
+# Keeps the zbbridge branch on top of upstream's latest release, and publishes a build of it for every new one.
+name: Follow upstream releases
+
+on:
+  schedule:
+    - cron: "37 4 * * *"
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Build and release zbbridge even when upstream has no new release
+        type: boolean
+        default: false
+      branch:
+        description: The branch to rebase (any other than zbbridge is only rebased, never released)
+        default: zbbridge
+
+permissions:
+  actions: write    # keeping the schedule enabled
+  contents: write   # releases
+  issues: write     # failure reports
+
+concurrency:
+  group: follow-upstream
+
+env:
+  UPSTREAM: arendst/Tasmota
+  BRANCH: ${{ inputs.branch || 'zbbridge' }}
+  PIO_ENV: tasmota32-zbbrdgpro
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  rebase:
+    runs-on: ubuntu-latest
+    outputs:
+      upstream: ${{ steps.compare.outputs.latest }}
+      release: ${{ steps.decide.outputs.release }}
+      conflicts: ${{ steps.rebase.outputs.conflicts }}
+    steps:
+      - name: Keep the schedule enabled
+        # GitHub disables a public repository's scheduled workflows after 60 days without activity
+        run: gh api --method PUT "repos/$GITHUB_REPOSITORY/actions/workflows/follow-upstream.yml/enable"
+
+      - name: Compare the branch with upstream's latest release
+        id: compare
+        run: |
+          latest=$(gh api "repos/$UPSTREAM/releases/latest" --jq .tag_name)
+          read -r ahead behind < <(gh api "repos/$UPSTREAM/compare/$latest...${GITHUB_REPOSITORY/\//:}:$BRANCH" \
+            --jq '"\(.ahead_by) \(.behind_by)"')
+          echo "Upstream's latest release is $latest; $BRANCH has $ahead commits of its own and lacks $behind of upstream's"
+          # the depth to check out: our commits and the upstream commit they're on
+          { echo "latest=$latest"; echo "ahead=$ahead"; echo "behind=$behind"; echo "depth=$((ahead + 1))"; } >> "$GITHUB_OUTPUT"
+
+      - name: Decide on a release
+        id: decide
+        env:
+          LATEST: ${{ steps.compare.outputs.latest }}
+          ASKED: ${{ inputs.release }}
+        run: |
+          if [ "$BRANCH" != zbbridge ]; then release=false reason="only zbbridge is released"
+          elif ! gh release view "$LATEST-custom" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            release=true reason="$LATEST has no release of ours yet"
+          elif [ "$ASKED" = true ]; then release=true reason="asked for by hand"
+          else release=false reason="$LATEST-custom is out already"
+          fi
+          echo "Release: $release ($reason)"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the branch
+        if: steps.compare.outputs.behind != '0'
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ env.BRANCH }}
+          fetch-depth: ${{ steps.compare.outputs.depth }}
+          ssh-key: ${{ secrets.DEPLOY_KEY }}
+
+      - name: Rebase onto the latest release
+        id: rebase
+        if: steps.compare.outputs.behind != '0'
+        env:
+          LATEST: ${{ steps.compare.outputs.latest }}
+          AHEAD: ${{ steps.compare.outputs.ahead }}
+          BEHIND: ${{ steps.compare.outputs.behind }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # every upstream commit since our base: the push then needs nothing the fork lacks
+          git fetch --no-tags --depth=$((BEHIND + 1)) "https://github.com/$UPSTREAM" "refs/tags/$LATEST:refs/tags/$LATEST"
+          old=$(git rev-parse HEAD)
+          if ! git rebase --onto "$LATEST" "HEAD~$AHEAD"; then
+            { echo "conflicts<<EOF"; git diff --name-only --diff-filter=U; echo "EOF"; } >> "$GITHUB_OUTPUT"
+            git rebase --abort
+            echo "::error::$BRANCH doesn't rebase cleanly onto $LATEST"
+            exit 1
+          fi
+          git push --force-with-lease="$BRANCH:$old" origin "HEAD:$BRANCH"
+          echo "$BRANCH is now on $LATEST: $(git rev-parse HEAD)"
+
+  release:
+    needs: rebase
+    if: needs.rebase.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    env:
+      UPSTREAM_TAG: ${{ needs.rebase.outputs.upstream }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: zbbridge
+          ssh-key: ${{ secrets.DEPLOY_KEY }}
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: platformio-${{ hashFiles('platformio*.ini') }}
+
+      - name: Install PlatformIO
+        run: pip install platformio
+
+      - name: Build
+        env:
+          PYTHONIOENCODING: utf-8
+          PYTHONUTF8: "1"
+        run: pio run -e "$PIO_ENV"
+
+      - name: Publish the release
+        run: |
+          tag="$UPSTREAM_TAG-custom" n=1
+          while git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; do
+            n=$((n + 1)) tag="$UPSTREAM_TAG-custom.$n"
+          done
+          git tag "$tag"
+          git push origin "refs/tags/$tag"
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$tag" --notes \
+            "Upstream's [$UPSTREAM_TAG](https://github.com/$UPSTREAM/releases/tag/$UPSTREAM_TAG) with the zbbridge branch's commits ($(git rev-parse --short HEAD)): MQTT client certificates, the mosquitto app's authority, this fork as the OTA source." \
+            "build_output/firmware/$PIO_ENV.bin" "build_output/firmware/$PIO_ENV.factory.bin"
+          echo "Released $tag"
+
+  report:
+    needs: [rebase, release]
+    if: failure()
+    runs-on: ubuntu-latest
+    env:
+      UPSTREAM_TAG: ${{ needs.rebase.outputs.upstream }}
+      CONFLICTS: ${{ needs.rebase.outputs.conflicts }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Report on the open failure issue
+        # the owner is mentioned in every report, so GitHub emails each one
+        run: |
+          {
+            echo "@$GITHUB_REPOSITORY_OWNER"
+            echo
+            if [ -n "$CONFLICTS" ]; then
+              echo "\`$BRANCH\` doesn't rebase cleanly onto upstream's \`$UPSTREAM_TAG\`. The files in conflict:"
+              echo
+              echo "$CONFLICTS" | sed 's/.*/- `&`/'
+              echo
+              echo "Rebase it by hand and push it; the next run releases it."
+            else
+              echo "Following upstream's \`$UPSTREAM_TAG\` failed."
+            fi
+            echo
+            echo "The run: $RUN_URL"
+          } > report.md
+          gh label create follow-upstream --repo "$GITHUB_REPOSITORY" --color B60205 --force \
+            --description "The zbbridge branch can't follow upstream"
+          issue=$(gh issue list --repo "$GITHUB_REPOSITORY" --label follow-upstream --state open \
+            --json number --jq '.[0].number // empty')
+          if [ -z "$issue" ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --label follow-upstream \
+              --title "The zbbridge branch can't follow upstream" --body-file report.md
+          else
+            gh issue comment "$issue" --repo "$GITHUB_REPOSITORY" --body-file report.md
+          fi
