@@ -16,8 +16,9 @@ Run workflow):
 2. When upstream's latest release has no release here yet (`<tag>-custom`), it builds `tasmota32-zbbrdgpro` and
    publishes it as one, with `tasmota32-zbbrdgpro.bin` (over the air) and `.factory.bin` (over serial). Run by
    hand with "release" ticked, it releases the current `zbbridge` as `<tag>-custom.2`, `.3`, ...
-3. Every failure is reported on the open issue labelled `follow-upstream` (opened when there is none), mentioning
-   the owner, so GitHub emails each one. Close it once fixed.
+3. Every failure is emailed (subject `[axos88/Tasmota] …`, the conflicting files and the run's link in the body),
+   through the SMTP server in the secret `SMTP_SERVER` (port 587, STARTTLS), logged in with the secrets
+   `SMTP_USERNAME` (also the sender) and `SMTP_PASSWORD`, to the secret `MAIL_TO`.
 
 Run by hand with another branch, it only rebases that one (for trying it out).
 

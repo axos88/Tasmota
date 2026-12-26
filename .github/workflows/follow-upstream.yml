@@ -17,7 +17,6 @@ on:
 permissions:
   actions: write    # keeping the schedule enabled
   contents: write   # releases
-  issues: write     # failure reports
 
 concurrency:
   group: follow-upstream
@@ -111,7 +110,7 @@ jobs:
         with:
           python-version: "3.13"
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.platformio
           key: platformio-${{ hashFiles('platformio*.ini') }}
@@ -147,31 +146,34 @@ jobs:
       CONFLICTS: ${{ needs.rebase.outputs.conflicts }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
-      - name: Report on the open failure issue
-        # the owner is mentioned in every report, so GitHub emails each one
+      - name: Write the report
+        id: report
         run: |
-          {
-            echo "@$GITHUB_REPOSITORY_OWNER"
-            echo
-            if [ -n "$CONFLICTS" ]; then
-              echo "\`$BRANCH\` doesn't rebase cleanly onto upstream's \`$UPSTREAM_TAG\`. The files in conflict:"
-              echo
-              echo "$CONFLICTS" | sed 's/.*/- `&`/'
-              echo
-              echo "Rebase it by hand and push it; the next run releases it."
-            else
-              echo "Following upstream's \`$UPSTREAM_TAG\` failed."
-            fi
-            echo
-            echo "The run: $RUN_URL"
-          } > report.md
-          gh label create follow-upstream --repo "$GITHUB_REPOSITORY" --color B60205 --force \
-            --description "The zbbridge branch can't follow upstream"
-          issue=$(gh issue list --repo "$GITHUB_REPOSITORY" --label follow-upstream --state open \
-            --json number --jq '.[0].number // empty')
-          if [ -z "$issue" ]; then
-            gh issue create --repo "$GITHUB_REPOSITORY" --label follow-upstream \
-              --title "The zbbridge branch can't follow upstream" --body-file report.md
+          if [ -n "$CONFLICTS" ]; then
+            subject="$BRANCH doesn't rebase onto Tasmota $UPSTREAM_TAG"
+            body="$BRANCH doesn't rebase cleanly onto upstream's $UPSTREAM_TAG. The files in conflict:
+
+          $(echo "$CONFLICTS" | sed 's/^/- /')
+
+          Rebase it by hand and push it; the next run releases it."
           else
-            gh issue comment "$issue" --repo "$GITHUB_REPOSITORY" --body-file report.md
+            subject="Following Tasmota $UPSTREAM_TAG failed"
+            body="Following upstream's $UPSTREAM_TAG failed."
           fi
+          { echo "subject=[$GITHUB_REPOSITORY] $subject"
+            echo "body<<EOF"; echo "$body"; echo; echo "The run: $RUN_URL"; echo "EOF"; } >> "$GITHUB_OUTPUT"
+
+      - name: Email the report
+        # all four are secrets: none of them readable in this public repository
+        uses: dawidd6/action-send-mail@23dcd4cda5c371c0d0ce1dc09d65d627bf91018d  # v25
+        with:
+          server_address: ${{ secrets.SMTP_SERVER }}
+          server_port: 587
+          secure: false       # STARTTLS on 587, required below
+          require_tls: true
+          username: ${{ secrets.SMTP_USERNAME }}
+          password: ${{ secrets.SMTP_PASSWORD }}
+          from: Tasmota fork <${{ secrets.SMTP_USERNAME }}>
+          to: ${{ secrets.MAIL_TO }}
+          subject: ${{ steps.report.outputs.subject }}
+          body: ${{ steps.report.outputs.body }}
