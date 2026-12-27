@@ -16,4 +16,9 @@
 // appended to the version everywhere it's shown (web UI, Status 2, MQTT): 16.1.0-custom(zbbrdgpro)
 #define TASMOTA_VERSION_SUFFIX "-custom"
 
+// the reportable change Tasmota configures on a Zigbee device when it's paired (Z_autoAttributeReporting): the
+// temperatures (thermometers, and a thermostat's own temperature and setpoint) on 0.2 °C instead of 0.5
+#undef  USE_ZIGBEE_AUTOBIND_TEMPERATURE
+#define USE_ZIGBEE_AUTOBIND_TEMPERATURE   0.2     // °C
+
 #endif  // _USER_CONFIG_OVERRIDE_H_

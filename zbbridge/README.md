@@ -5,7 +5,8 @@ Upstream Tasmota at its latest release, variant `tasmota32-zbbrdgpro`, plus this
 - `tasmota/user_config_override.h`: MQTT client certificates (`USE_MQTT_CLIENT_CERT`: `TlsKey1` the private key,
   the raw 32-byte P-256 number in base64; `TlsKey2` the certificate, DER in base64), the mosquitto app's authority
   as an extra trust anchor (`INCLUDE_LOCAL_CERT`), this fork's latest release as the OTA URL, and
-  `TASMOTA_VERSION_SUFFIX "-custom"`.
+  `TASMOTA_VERSION_SUFFIX "-custom"`, and a 0.2 °C reportable change for temperatures in the reporting Tasmota
+  configures on a Zigbee device when it's paired (`USE_ZIGBEE_AUTOBIND_TEMPERATURE`, upstream 0.5).
 - `platformio_override.ini`: `pio run` builds `tasmota32-zbbrdgpro`, and `zbbridge/local_ca.py` runs before each
   build: it writes the trust anchor, `tasmota/include/local_ca_data.h` and `local_ca_descriptor.h` (ignored by
   git), from `zbbridge/mosquitto-app-ca.pem` (`mosquitto cert ca` on the Pi prints the authority's certificate).
