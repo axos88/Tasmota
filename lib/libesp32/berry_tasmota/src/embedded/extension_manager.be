@@ -653,8 +653,9 @@ class Extension_manager
         var ota_url = tasmota.cmd("OtaUrl", true)['OtaUrl']
         if size(ota_url) > 0
           var url_parts = string.split(ota_url, "/")
-          if url_parts.size() > 2
-            self.ext_repo = f"{url_parts[0]}//{url_parts[2]}/extensions/" # http://otaserver/extensions/
+          if url_parts.size() > 3       # the extensions/ folder next to the image: http://otaserver/dir/extensions/
+            url_parts[-1] = "extensions/"
+            self.ext_repo = url_parts.concat("/")
           end
         end
       end

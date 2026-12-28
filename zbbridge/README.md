@@ -4,9 +4,14 @@ Upstream Tasmota at its latest release, variant `tasmota32-zbbrdgpro`, plus this
 
 - `tasmota/user_config_override.h`: MQTT client certificates (`USE_MQTT_CLIENT_CERT`: `TlsKey1` the private key,
   the raw 32-byte P-256 number in base64; `TlsKey2` the certificate, DER in base64), the mosquitto app's authority
-  as an extra trust anchor (`INCLUDE_LOCAL_CERT`), this fork's latest release as the OTA URL, and
-  `TASMOTA_VERSION_SUFFIX "-custom"`, and a 0.2 °C reportable change for temperatures in the reporting Tasmota
-  configures on a Zigbee device when it's paired (`USE_ZIGBEE_AUTOBIND_TEMPERATURE`, upstream 0.5).
+  as an extra trust anchor (`INCLUDE_LOCAL_CERT`), this fork's latest release as the OTA URL (its copy on
+  `https://dl.vandra.hu/tasmota/`), and `TASMOTA_VERSION_SUFFIX "-custom"`, and a 0.2 °C reportable change for
+  temperatures in the reporting Tasmota configures on a Zigbee device when it's paired
+  (`USE_ZIGBEE_AUTOBIND_TEMPERATURE`, upstream 0.5).
+- `lib/libesp32/berry_tasmota/src/embedded/extension_manager.be`: the Extension Manager's repository is the
+  `extensions/` folder next to the OTA image (`https://dl.vandra.hu/tasmota/extensions/`), not at the root of its host
+  (upstream's `http://otaserver/extensions/`), so the download bucket keeps everything of Tasmota's under `tasmota/`.
+  For an OtaUrl without one there, it falls back to the official repository, as it does on any error.
 - `platformio_override.ini`: `pio run` builds `tasmota32-zbbrdgpro`, and `zbbridge/local_ca.py` runs before each
   build: it writes the trust anchor, `tasmota/include/local_ca_data.h` and `local_ca_descriptor.h` (ignored by
   git), from `zbbridge/mosquitto-app-ca.pem` (`mosquitto cert ca` on the Pi prints the authority's certificate).

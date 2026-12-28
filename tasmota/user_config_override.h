@@ -9,9 +9,11 @@
 // (SetOption132 1) limits Tasmota to RSA, and its key is EC
 #define INCLUDE_LOCAL_CERT
 
-// this fork's latest release, never the official builds: those lack the client certificate support
+// this fork's latest release, never the official builds: those lack the client certificate support. On the public
+// download host (main's follow-upstream workflow puts every release there too, under tasmota/ in the Garage bucket
+// `public`); this fork's Extension Manager looks for packages next to it: https://dl.vandra.hu/tasmota/extensions/
 #undef  OTA_URL
-#define OTA_URL "https://github.com/axos88/Tasmota/releases/latest/download/tasmota32-zbbrdgpro.bin"
+#define OTA_URL "https://dl.vandra.hu/tasmota/tasmota32-zbbrdgpro.bin"
 
 // appended to the version everywhere it's shown (web UI, Status 2, MQTT): 16.1.0-custom(zbbrdgpro)
 #define TASMOTA_VERSION_SUFFIX "-custom"
