@@ -137,6 +137,19 @@ jobs:
             "build_output/firmware/$PIO_ENV.bin" "build_output/firmware/$PIO_ENV.factory.bin"
           echo "Released $tag"
 
+      - name: Publish it as the OTA image
+        # the OtaUrl: tasmota/ in the Garage bucket `public`, served anonymously on the download host; the
+        # extensions/ folder beside it is the bridge's Extension Manager repository
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ vars.S3_REGION }}
+          S3_ENDPOINT: ${{ vars.S3_ENDPOINT }}      # https://s3.vandra.hu
+        run: |
+          aws configure set default.s3.addressing_style path
+          aws s3 cp --endpoint-url "$S3_ENDPOINT" --cache-control no-cache \
+            "build_output/firmware/$PIO_ENV.bin" "s3://public/tasmota/$PIO_ENV.bin"
+
   report:
     needs: [rebase, release]
     if: failure()
